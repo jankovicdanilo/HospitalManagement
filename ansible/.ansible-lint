@@ -1,0 +1,9 @@
+# Style rules we accept on purpose: K3s and Helm are installed with their official install scripts (curl | sh),
+
+# and role variables are named for readability.
+
+skip_list:
+
+- command-instead-of-module
+- risky-shell-pipe
+- var-naming[no-role-prefix]
