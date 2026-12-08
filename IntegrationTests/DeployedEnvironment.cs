@@ -10,7 +10,7 @@ using System.Text.Json;
  </summary> 
 */
 
-namespace IntegrationTests
+namespace HospitalManagement.IntegrationTests
 {
     [SetUpFixture]
     public class DeployedEnvironment
