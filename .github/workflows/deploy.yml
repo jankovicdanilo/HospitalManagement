@@ -72,7 +72,7 @@ jobs:
     needs: check
     if: needs.check.outputs.proceed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment: production
     concurrency:
       group: deploy-vm
@@ -90,6 +90,7 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
       - name: Deploy
+        id: deploy
         env:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -108,6 +109,46 @@ jobs:
             [ "${code}" = "200" ] || failed="yes"
           done
           [ -z "${failed}" ]
+
+      - name: Check out the tests at the deployed commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Run integration tests against the live system
+        env:
+          HMS_Admin__Username: ${{ vars.HMS_ADMIN_USERNAME }}
+          HMS_Admin__Password: ${{ secrets.HMS_ADMIN_PASSWORD }}
+          HMS_Doctor__Username: ${{ vars.HMS_DOCTOR_USERNAME }}
+          HMS_Doctor__Password: ${{ secrets.HMS_DOCTOR_PASSWORD }}
+          HMS_TestPatientId: ${{ vars.HMS_TEST_PATIENT_ID }}
+          HMS_OtherDoctorId: ${{ vars.HMS_OTHER_DOCTOR_ID }}
+        run: |
+          dotnet test IntegrationTests/HospitalManagement.IntegrationTests.csproj \
+            -c Release --filter "TestCategory=Integration" \
+            --logger trx --results-directory TestResults
+
+      - name: Upload integration test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-results
+          path: TestResults
+          if-no-files-found: ignore
+
+      - name: Roll back to the previous release
+        if: failure() && steps.deploy.outcome == 'success'
+        env:
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          ssh -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" "rollback"
 
       - name: Remove the SSH key from the runner
         if: always()
