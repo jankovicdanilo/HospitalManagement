@@ -1,0 +1,13 @@
+{
+  "BaseUrl": "https://hospital-management.duckdns.org",
+  "Admin": {
+    "Username": "ci-admin",
+    "Password": ""
+  },
+  "Doctor": {
+    "Username": "ci-doctor",
+    "Password": ""
+  },
+  "TestPatientId": 0,
+  "OtherDoctorId": 0
+}
