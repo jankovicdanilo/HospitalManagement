@@ -23,18 +23,19 @@ The React frontend lives in a separate repository,
 - **Containerisation**: Docker, Docker Compose
 - **Orchestration**: Kubernetes (Docker Desktop locally, K3s on the VPS), Helm
 - **Ingress and TLS**: Traefik, cert-manager with Let's Encrypt
+- **Server configuration**: Ansible, with Ansible Vault for secrets
 - **CI/CD**: GitHub Actions, GitHub Container Registry (GHCR)
-- **Testing**: NUnit, Moq
+- **Testing**: NUnit and Moq for unit tests, NUnit integration tests that run against the deployed system
 - **Documentation**: Swagger / Swashbuckle
 
 ## Architecture
 
-This system is built as a set of microservices, each owning its own database and
-communicating over HTTP.
+This system is built as a set of microservices. Most of them own their own database, and they
+communicate over HTTP.
 
 ```mermaid
 architecture-beta
-    group system(cloud)[Hospital Management System]
+    group system(cloud)[Hospital Management System on K3s VPS]
 
     %% Databases
     service cqrsdb(database)[CQRS DB] in system
@@ -56,6 +57,7 @@ architecture-beta
     service claude(internet)[Claude Code]
     service mcp(server)[MCP Server]
     service redis(database)[Redis]
+    service frontend(internet)[React Frontend on Cloudflare Workers]
 
     %% Connections that cannot sit side by side (listed first, so the layout edges below take priority)
     auth:L -- R:command
@@ -82,6 +84,71 @@ architecture-beta
 
     %% Redis: statistics cache and token revocation list
     redis:L -- R:invoice{group}
+
+    %% Frontend: static React app on Cloudflare Workers, calls the services over HTTPS through the ingress
+    frontend:B -- T:query{group}
+```
+
+### Delivery pipeline
+
+How a change reaches the server: the backend and frontend pipelines, the Ansible workflow that
+configures the VPS, and where the secrets live.
+
+```mermaid
+flowchart TB
+    dev(["Developer"])
+
+    subgraph BE["Backend repo - GitHub Actions"]
+        direction TB
+        beci["CI on pull request: build + unit tests"]
+        beimg["After merge to main: build and push 6 images"]
+        bedep["Deploy workflow (production approval)"]
+        besmoke["Smoke test: /health of 6 services"]
+        beit["Integration tests (NUnit, Appointments)"]
+        betag["Tag vX.Y.Z (version read from /auth/version)"]
+        berb["Rollback: helm rollback"]
+        beci --> beimg --> bedep --> besmoke --> beit
+        beit -->|pass| betag
+        beit -->|fail| berb
+    end
+
+    ghcr[("GHCR image registry")]
+
+    subgraph FE["Frontend repo - GitHub Actions"]
+        direction TB
+        feci["CI: lint + tests + build"]
+        fedep["Deploy with wrangler (production approval)"]
+        feci --> fedep
+    end
+
+    cf["Cloudflare Workers: React frontend"]
+
+    subgraph AN["Ansible workflow - manual, check or apply"]
+        direction TB
+        vault["Encrypted vault.yml in the repo"]
+        anrun["ansible-playbook (SSH key + vault password from GitHub secrets)"]
+        vault --> anrun
+    end
+
+    subgraph VPS["VPS - K3s"]
+        direction TB
+        script["hms-deploy forced command: helm upgrade --atomic / rollback"]
+        k8s["HMS services in namespace hms-dev"]
+        sec["Kubernetes Secret hms-secrets (created once)"]
+        script --> k8s
+        sec -.-> k8s
+    end
+
+    dev -->|pull request| beci
+    dev -->|pull request| feci
+    beimg --> ghcr
+    ghcr -->|images pulled| k8s
+    bedep -->|SSH, restricted deploy key| script
+    berb -->|SSH, same key| script
+    beit -.->|tests the live API| k8s
+    fedep --> cf
+    cf -->|HTTPS API calls| k8s
+    anrun -->|SSH, sudo| VPS
 ```
 
 ### Services
@@ -207,6 +274,41 @@ authorization policies, the token-forwarding HTTP handler, and shared DTOs and e
 such as `AppointmentStatus`. It has no runtime dependency on any service and is not
 deployed independently.
 
+## Testing
+
+**Unit tests** (NUnit, Moq) live next to each service and run in Backend CI on every pull request.
+
+**Integration tests** live in `IntegrationTests/` (NUnit). They call the real HTTP API of a running
+system, so they check what unit tests cannot: authentication, role rules, validation, the error
+codes, and a full create, update, complete and delete cycle. For now they cover the Appointment
+Service only. Every test carries the `Integration` category, which is how the pipelines tell the
+two kinds apart:
+
+- Backend CI skips them: `dotnet test --filter "TestCategory!=Integration"`.
+- Deploy to VM runs them against the live system after each deploy (see CI/CD).
+
+The tests use two dedicated accounts, an Admin and a Doctor, plus a test patient and a second test
+doctor, all created once on the target system. Each test cleans up the appointments it creates.
+
+Run them locally against the services started from Visual Studio or against the server. Settings come
+from user secrets or from environment variables with the `HMS_` prefix (nested keys use `__`):
+
+| Setting                              | Meaning                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------ |
+| `AuthUrl`, `AppointmentsUrl`         | Base addresses of the two services. The defaults point to the server     |
+| `Admin:Username`, `Admin:Password`   | The Admin test account                                                   |
+| `Doctor:Username`, `Doctor:Password` | The Doctor test account, linked to a doctor that has a working schedule  |
+| `TestPatientId`                      | Id of the test patient                                                   |
+| `OtherDoctorId`                      | Id of a second doctor with a schedule, used for the "other doctor" rules |
+
+```bash
+dotnet user-secrets set "Admin:Password" "..." --project IntegrationTests
+dotnet test IntegrationTests/HospitalManagement.IntegrationTests.csproj
+```
+
+Locally, use the `https` addresses of the services. A redirect from http to https drops the
+`Authorization` header, so the tests do not follow redirects and fail instead.
+
 ## Deployment
 
 The system runs on Kubernetes and is installed with one Helm chart, `hms-chart/`. For each of the
@@ -236,7 +338,9 @@ Both environments need a Kubernetes secret named `hms-secrets` in the `hms-dev` 
 | `JWT_AUDIENCE`   | The token audience, the same for every service                                  |
 | `ADMIN_PASSWORD` | The password of the first admin account                                         |
 
-Generate each value in a password manager and keep it out of git.
+Generate each value in a password manager and keep it out of git. On the VPS, the Ansible workflow
+creates this secret from the encrypted vault when it does not exist yet, and never overwrites an
+existing one (see Ansible).
 
 ### Deploy locally
 
@@ -275,6 +379,9 @@ in the `hms-dev` namespace.
 
 <details>
 <summary>One-time server setup (about 2 hours)</summary>
+
+The Ansible workflow automates the HMS prerequisites (steps 6 and 7 below): the namespace, the
+secret and the deploy script with the CI key. Steps 1 to 5 are still a manual runbook.
 
 **1. Base server.** Update the system, create a normal user with an SSH key, then turn off password
 and root logins:
@@ -373,7 +480,8 @@ spec:
             ingressClassName: traefik
 ```
 
-**6. The secret.** Type the values at the prompts, so they never land in the shell history:
+**6. The secret.** Skip this on a server where the Ansible workflow runs, it creates the secret from
+the vault. To do it by hand, type the values at the prompts, so they never land in the shell history:
 
 ```bash
 kubectl create namespace hms-dev
@@ -389,7 +497,8 @@ kubectl create secret generic hms-secrets -n hms-dev \
 unset DB_PASSWORD JWT_KEY ADMIN_PASSWORD
 ```
 
-**7. The deploy script and the restricted CI key.** Install `deploy/vm/hms-deploy.sh` as root-owned:
+**7. The deploy script and the restricted CI key.** The Ansible workflow installs both. To do it by
+hand, install `deploy/vm/hms-deploy.sh` as root-owned:
 
 ```bash
 sudo install -o root -g root -m 755 hms-deploy.sh /usr/local/bin/hms-deploy
@@ -402,23 +511,59 @@ as a line that allows only this script and nothing else:
 command="/usr/local/bin/hms-deploy",restrict ssh-ed25519 AAAA... github-actions-deploy
 ```
 
-The key cannot open a shell, forward ports or run any other command. The private half goes into the
-`DEPLOY_SSH_KEY` secret (see CI/CD), and should not stay anywhere else.
+The key cannot open a shell, forward ports or run any other command. The script accepts two
+commands, `deploy <commit id>` and `rollback`. The private half goes into the `DEPLOY_SSH_KEY`
+secret (see CI/CD), and should not stay anywhere else.
 
 </details>
 
+## Ansible
+
+The `ansible/` folder describes the VPS configuration, so the server can be checked and changed from
+the repository instead of by hand. The roles are `base`, `k3s`, `cluster_addons` and `hms_prereqs`
+(tags `base`, `k3s`, `addons` and `hms`). `hms_prereqs` does these things:
+
+- creates the `hms-dev` namespace
+- creates `hms-secrets` from the vault, **only when it does not exist yet**. An existing secret is
+  never overwritten, because SQL Server keeps the `sa` password it was first started with
+- installs `deploy/vm/hms-deploy.sh` as `/usr/local/bin/hms-deploy`
+- keeps the restricted CI deploy key in `authorized_keys`
+
+**Running it.** Actions, then "Ansible (configure VPS)", then Run workflow, and choose a mode:
+
+- `check` is a dry run. It shows the differences and changes nothing. A second run of `apply`
+  with no changes in the repo should report `changed=0`.
+- `apply` makes the changes.
+
+The optional `tags` input limits the run to some roles. The job uses the `production` environment, so
+it needs an approval and only runs from `main`.
+
+**The vault.** `ansible/group_vars/hms/vault.yml` holds the secret values and is committed encrypted
+(Ansible Vault, AES-256). `vault.example.yml` shows the keys. Change it with
+`ansible-vault edit ansible/group_vars/hms/vault.yml` (use WSL on Windows). The repository is public, so
+the vault password must be long and random, and it is kept in a password manager and in the
+`ANSIBLE_VAULT_PASSWORD` secret only.
+
+**What the server needs once.** A user that Ansible can log in as with an SSH key, and passwordless
+`sudo` for that user. Everything after that is done by the workflow.
+
+**Not covered.** Ansible does not back up or restore the database. A new server starts with an empty
+database, see Known limitations.
+
 ## CI/CD
 
-Two GitHub Actions workflows build, test and ship the backend:
+Three GitHub Actions workflows build, test and ship the backend and configure the server:
 
-| Workflow         | File                           | Runs when                                                                        |
-| ---------------- | ------------------------------ | -------------------------------------------------------------------------------- |
-| **Backend CI**   | `.github/workflows/ci.yml`     | On every pull request to `main`, and on every push to `main`                     |
-| **Deploy to VM** | `.github/workflows/deploy.yml` | By hand with a commit id ("Run workflow"), or called by Backend CI after a merge |
+| Workflow         | File                            | Runs when                                                                        |
+| ---------------- | ------------------------------- | -------------------------------------------------------------------------------- |
+| **Backend CI**   | `.github/workflows/ci.yml`      | On every pull request to `main`, and on every push to `main`                     |
+| **Deploy to VM** | `.github/workflows/deploy.yml`  | By hand with a commit id ("Run workflow"), or called by Backend CI after a merge |
+| **Ansible**      | `.github/workflows/ansible.yml` | By hand only, in `check` or `apply` mode                                         |
 
 ```
-pull request   ->  build-and-test
-push to main   ->  build-and-test -> push-images (6 images) -> deploy -> smoke test
+pull request   ->  build-and-test (unit tests)
+push to main   ->  build-and-test -> push-images (6 images) -> deploy -> smoke test -> integration tests -> tag
+                                                                    (on a failure after the deploy: rollback)
 ```
 
 **What runs on what**
@@ -445,11 +590,17 @@ the commit tag. The packages are public, so the cluster pulls them without crede
    run it must also still be the newest commit on `main`, otherwise the run is skipped, so an old
    run can never overwrite a newer release. All six images for that commit must exist.
 2. **`deploy`** (environment `production`): connects over SSH with the restricted key, with the
-   server's host key pinned, and runs `hms-deploy <commit id>` on the VPS. The script downloads the
-   chart for that exact commit from GitHub, fills in the image tag, and runs
+   server's host key pinned, and runs `hms-deploy deploy <commit id>` on the VPS. The script downloads
+   the chart for that exact commit from GitHub, fills in the image tag, and runs
    `helm upgrade --atomic`. If the pods do not become ready in time, Helm rolls the release back by itself.
 3. **Smoke test**: the `/health` endpoint of all six services must answer `200`.
-4. The key is removed from the runner, even when a step fails.
+4. **Integration tests**: the tests from that same commit run against the live system with the
+   dedicated test accounts (see Testing).
+5. **Rollback**: if the smoke test or the integration tests fail after a successful deploy, the job runs
+   `hms-deploy rollback`, which is `helm rollback` to the previous release. The job still ends red.
+6. The key is removed from the runner, even when a step fails.
+7. **`tag`** runs only when everything above passed. It waits until `/auth/version` reports the commit
+   that was deployed, then creates the tag `vX.Y.Z` on it. A failed release is never tagged.
 
 Only one deploy runs at a time, and a running deploy is never cancelled.
 
@@ -458,16 +609,29 @@ Only one deploy runs at a time, and a running deploy is never cancelled.
 Create an environment named `production` (Settings, Environments), and limit its deployment branches
 to `main`. Add these to it:
 
-| Name                 | Kind                | Purpose                                                             |
-| -------------------- | ------------------- | ------------------------------------------------------------------- |
-| `DEPLOY_HOST`        | Environment secret  | The server's address                                                |
-| `DEPLOY_USER`        | Environment secret  | The SSH user                                                        |
-| `DEPLOY_SSH_KEY`     | Environment secret  | The private half of the restricted CI key                           |
-| `DEPLOY_KNOWN_HOSTS` | Environment secret  | The server's host key, so the job cannot be sent to another machine |
-| `AUTO_DEPLOY`        | Repository variable | `true` turns automatic deploys on. Anything else turns them off     |
+| Name                     | Kind                 | Purpose                                                             |
+| ------------------------ | -------------------- | ------------------------------------------------------------------- |
+| `DEPLOY_HOST`            | Environment secret   | The server's address                                                |
+| `DEPLOY_USER`            | Environment secret   | The SSH user                                                        |
+| `DEPLOY_SSH_KEY`         | Environment secret   | The private half of the restricted CI key                           |
+| `DEPLOY_KNOWN_HOSTS`     | Environment secret   | The server's host key, so the job cannot be sent to another machine |
+| `HMS_ADMIN_PASSWORD`     | Environment secret   | Password of the Admin test account                                  |
+| `HMS_DOCTOR_PASSWORD`    | Environment secret   | Password of the Doctor test account                                 |
+| `HMS_ADMIN_USERNAME`     | Environment variable | Username of the Admin test account                                  |
+| `HMS_DOCTOR_USERNAME`    | Environment variable | Username of the Doctor test account                                 |
+| `HMS_TEST_PATIENT_ID`    | Environment variable | Id of the test patient on the server                                |
+| `HMS_OTHER_DOCTOR_ID`    | Environment variable | Id of the second test doctor on the server                          |
+| `ANSIBLE_SSH_KEY`        | Environment secret   | The private key of the separate Ansible login                       |
+| `ANSIBLE_KNOWN_HOSTS`    | Environment secret   | The server's host key for the Ansible job                           |
+| `ANSIBLE_VAULT_PASSWORD` | Environment secret   | The password of the encrypted vault                                 |
+| `ANSIBLE_HOST`           | Environment variable | The server's address for Ansible                                    |
+| `ANSIBLE_USER`           | Environment variable | The user Ansible logs in as                                         |
+| `AUTO_DEPLOY`            | Repository variable  | `true` turns automatic deploys on. Anything else turns them off     |
 
 To get the host key line, run this on the server: `echo "<server-ip> $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"`.
 Adding yourself as a required reviewer on `production` makes every automatic deploy wait for an approval.
+The Ansible key is separate from the deploy key on purpose: the deploy key can only run the deploy
+script, while Ansible needs a normal login with `sudo`.
 
 ### Releasing
 
@@ -480,13 +644,15 @@ helm history hms -n hms-dev | tail -3
 kubectl get deploy -n hms-dev -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
 ```
 
-Each deploy adds a revision described `images <tag> (CI deploy)`.
+Each deploy adds a revision described `images <tag> (CI deploy)`. A failed smoke test or integration
+test adds a rollback revision after it.
 
 **Deploying or rolling back by hand.** Actions, then Deploy to VM, then Run workflow, and paste the
 full 40-character id of a commit on `main`. The images for it must exist. To roll back, use the id of
 the last good commit.
 
-**A release with database migrations.** Right now Helm's rollback does not undo migrations, so:
+**A release with database migrations.** Helm's rollback does not undo migrations, so a migration must
+work with the previous version of the code, and for a risky one:
 
 1. Set `AUTO_DEPLOY` to `false`.
 2. Take a snapshot of the VPS.
@@ -499,12 +665,15 @@ endpoints that do not exist yet would break.
 ## Frontend
 
 The frontend is a static site built from the `main` branch of its own repository and published on
-Cloudflare (Workers static assets) with every push. It reads the API addresses from the build
-variables `VITE_AUTH_SERVICE_URL`, `VITE_QUERY_SERVICE_SERVICE_URL`, `VITE_COMMAND_SERVICE_SERVICE_URL`,
-`VITE_APPOINTMENT_SERVICE_URL`, `VITE_INVOICE_SERVICE_URL` and `VITE_STATISTICS_SERVICE_URL`. They are
-baked into the files at build time, so changing one needs a rebuild. The site's address must be in
-`cors.allowedOrigins` in `values-vm.yaml`, written exactly (`https://`, no trailing slash). The list
-replaces the one in `values.yaml`, so keep the local development origins in it.
+Cloudflare (Workers static assets). The frontend repository's own GitHub Actions workflow runs lint
+and the tests, builds the site, and deploys it with `wrangler` after a merge, through the same
+`production` approval. Cloudflare's built-in builds are turned off. The site reads the API addresses
+from the build variables `VITE_AUTH_SERVICE_URL`, `VITE_QUERY_SERVICE_SERVICE_URL`,
+`VITE_COMMAND_SERVICE_SERVICE_URL`, `VITE_APPOINTMENT_SERVICE_URL`, `VITE_INVOICE_SERVICE_URL` and
+`VITE_STATISTICS_SERVICE_URL`. They are baked into the files at build time, so changing one needs a
+rebuild. The site's address must be in `cors.allowedOrigins` in `values-vm.yaml`, written exactly
+(`https://`, no trailing slash). The list replaces the one in `values.yaml`, so keep the local
+development origins in it.
 
 ## Everyday commands
 
@@ -520,8 +689,14 @@ helm history hms -n hms-dev
 - **One VPS.** If the machine goes down, the whole system is down until it is back. It recovers by
   itself after a reboot, but there is no second node.
 - **No automated database backups.** The only copy is the VPS disk and the provider's snapshots, which
-  expire after 30 days.
+  expire after 30 days. SQL Server runs inside the cluster, so a rebuilt server starts with an empty
+  database until a backup is restored.
 - **Traffic between the ingress and the services is plain HTTP.** That is acceptable on one node, and
   needs encryption between nodes if a second one is added.
 - **No network policies.** Any pod can reach any other pod, including SQL Server.
-- **The server setup is manual.** The steps above are a runbook, not automation.
+- **The server setup is only partly automated.** Ansible covers the HMS prerequisites, and the base
+  server and K3s steps above are still a runbook. The full Ansible run on a clean machine has not
+  been tried yet.
+- **Ansible's login has full `sudo`.** The key is a separate, revocable login, and the job needs an
+  approval, but anyone who gets it has root on the VPS.
+- **Integration tests cover the Appointment Service only.**
