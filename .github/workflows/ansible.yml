@@ -1,0 +1,73 @@
+name: Ansible (configure VPS)
+
+# Manual only. Runs the playbook against the VPS from ansible/site.yml.
+# Default is a dry run (check mode): it shows what would change and changes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = dry run, apply = make the changes"
+        type: choice
+        options: [check, apply]
+        default: check
+      tags:
+        description: "Optional: limit to roles (base, k3s, addons, hms)"
+        required: false
+        default: ""
+
+concurrency:
+  group: ansible-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run-playbook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production # approval gate: add required reviewers on this environment
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible
+        run: pip install ansible
+
+      - name: Prepare SSH access and inventory
+        env:
+          SSH_KEY: ${{ secrets.ANSIBLE_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ANSIBLE_KNOWN_HOSTS }}
+          VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
+          HOST: ${{ vars.ANSIBLE_HOST }}
+          USER_NAME: ${{ vars.ANSIBLE_USER }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/ansible_key
+          chmod 600 ~/.ssh/ansible_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$VAULT_PASSWORD" > "$RUNNER_TEMP/vault-pass"
+          chmod 600 "$RUNNER_TEMP/vault-pass"
+          printf '[hms]\nvps ansible_host=%s ansible_user=%s ansible_ssh_private_key_file=~/.ssh/ansible_key\n' \
+            "$HOST" "$USER_NAME" > ansible/inventory/hosts.ini
+
+      - name: Run the playbook
+        working-directory: ansible
+        env:
+          MODE: ${{ inputs.mode }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          args=(--vault-password-file "$RUNNER_TEMP/vault-pass" --diff)
+          if [ "$MODE" = "check" ]; then args+=(--check); fi
+          if [ -n "$TAGS" ]; then args+=(--tags "$TAGS"); fi
+          ansible-playbook site.yml "${args[@]}"
+
+      - name: Remove secrets from the runner
+        if: always()
+        run: rm -f ~/.ssh/ansible_key "$RUNNER_TEMP/vault-pass"
