@@ -74,6 +74,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
+    permissions:
+      contents: read
+      checks: write
     concurrency:
       group: deploy-vm
       cancel-in-progress: false
@@ -153,6 +156,15 @@ jobs:
       - name: Remove the SSH key from the runner
         if: always()
         run: rm -f ~/.ssh/deploy_key
+
+      - name: Publish integration test report
+        if: always()
+        continue-on-error: true
+        uses: dorny/test-reporter@v1
+        with:
+          name: Integration tests
+          path: TestResults/*.trx
+          reporter: dotnet-trx
 
   tag:
     needs: deploy
