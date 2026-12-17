@@ -487,3 +487,7 @@ $RECYCLE.BIN/
 
 # User Secrets - extra safety
 **/secrets.json
+
+PerformanceTests/jmeter.log
+PerformanceTests/report*/
+PerformanceTests/*.jtl

@@ -1,0 +1,100 @@
+name: Performance tests
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "0 3 * * 1"   # optional: every Monday at 03:00 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-tests
+  cancel-in-progress: false
+
+jobs:
+  jmeter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production   # secrets live here; remove if yours are repo-level
+    env:
+      JMETER_VERSION: "5.6.3"
+      ADMIN_USER: ${{ secrets.HMS_ADMIN_USERNAME }}
+      ADMIN_PASS: ${{ secrets.HMS_ADMIN_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install JMeter
+        run: |
+          curl -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "JMETER_HOME=$RUNNER_TEMP/apache-jmeter-${JMETER_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Run all plans
+        run: |
+          mkdir -p perf-results
+          for plan in PerformanceTests/*.jmx; do
+            name=$(basename "$plan" .jmx)
+            echo "::group::$name"
+            "$JMETER_HOME/bin/jmeter" -n -t "$plan" \
+              "-JadminUsername=$ADMIN_USER" "-JadminPassword=$ADMIN_PASS" \
+              -j "$RUNNER_TEMP/jmeter-$name.log" \
+              -l "perf-results/$name.jtl" \
+              -e -o "perf-results/report-$name"
+            echo "::endgroup::"
+          done
+
+      - name: Summarize results
+        run: |
+          python3 - <<'PY'
+          import csv, glob, os, sys
+
+          lines = [
+              "## Performance test results",
+              "",
+              "| Plan | Requests | Errors | Avg (ms) | p95 (ms) | Max (ms) |",
+              "|---|---|---|---|---|---|",
+          ]
+          failed = False
+
+          for jtl in sorted(glob.glob("perf-results/*.jtl")):
+              name = os.path.basename(jtl)[:-4]
+              times, errors = [], 0
+              with open(jtl, newline="", encoding="utf-8") as f:
+                  for row in csv.DictReader(f):
+                      if "setUp" in row["label"]:
+                          continue  # skip the one-time login
+                      times.append(int(row["elapsed"]))
+                      if row["success"].lower() != "true":
+                          errors += 1
+              if not times:
+                  lines.append(f"| {name} | 0 | no samples | - | - | - |")
+                  failed = True
+                  continue
+              times.sort()
+              p95 = times[min(len(times) - 1, int(len(times) * 0.95))]
+              avg = sum(times) // len(times)
+              if errors:
+                  failed = True
+              lines.append(f"| {name} | {len(times)} | {errors} | {avg} | {p95} | {times[-1]} |")
+
+          summary = "\n".join(lines)
+          print(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write(summary + "\n")
+          sys.exit(1 if failed else 0)
+          PY
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmeter-reports
+          path: perf-results/
+          retention-days: 14
