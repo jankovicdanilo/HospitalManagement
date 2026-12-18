@@ -16,10 +16,10 @@ jobs:
   jmeter:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: production   # secrets live here; remove if yours are repo-level
+    environment: production # secrets live here; remove if yours are repo-level
     env:
       JMETER_VERSION: "5.6.3"
-      ADMIN_USER: ${{ secrets.HMS_ADMIN_USERNAME }}
+      ADMIN_USER: ${{ vars.HMS_ADMIN_USERNAME }}
       ADMIN_PASS: ${{ secrets.HMS_ADMIN_PASSWORD }}
 
     steps:
