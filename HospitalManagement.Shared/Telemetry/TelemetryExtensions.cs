@@ -14,7 +14,7 @@ namespace HospitalManagement.Shared.Telemetry
         public static WebApplicationBuilder AddHmsTelemetry(
             this WebApplicationBuilder builder, 
             string defaultServiceName,
-            Action<TelemetryOptions> configure = null)
+            Action<TelemetryOptions>? configure = null)
         {
             var section = builder.Configuration.GetSection(TelemetryOptions.SectionName);
 
@@ -50,7 +50,7 @@ namespace HospitalManagement.Shared.Telemetry
             if (options.TracingEnabled)
             {
                 otel.WithTracing(t => t
-                    .AddAspNetCoreInstrumentation()
+                    .AddAspNetCoreInstrumentation(o => o.Filter = TelemetryFilters.ShouldTrace)
                     .AddHttpClientInstrumentation()
                     .AddEntityFrameworkCoreInstrumentation());
             }

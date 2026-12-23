@@ -38,7 +38,6 @@ var logger = LogManager.Setup().LoadConfigurationFromFile("nlog.config").GetCurr
 try
 {
     var builder = WebApplication.CreateBuilder(args);
-    Console.WriteLine($"OTLP endpoint: {builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"] ?? "NOT SET"}");
 
     GlobalDiagnosticsContext.Set("appversion", AppVersion.Version);
     GlobalDiagnosticsContext.Set("appbuild", AppVersion.Build);
@@ -219,7 +218,10 @@ try
         app.UseSwaggerUI();
     }
 
-    app.UseHttpsRedirection();
+    if (app.Environment.IsDevelopment())
+    {
+        app.UseHttpsRedirection();
+    }
     app.UseAuthentication();
     app.UseAuthorization();
     app.MapControllers();
