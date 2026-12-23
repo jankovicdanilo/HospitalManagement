@@ -9,6 +9,8 @@ vault_letsencrypt_email: "you@example.com"
 vault_db_password: "..."
 vault_jwt_key: "..."
 vault_admin_password: "..."
+vault_otel_api_key: "..."
+vault_otel_browser_token: "..."
 
 # Public keys that may log in as ansible_user (at least one: the key of the machine running Ansible)
 vault_admin_ssh_public_keys:

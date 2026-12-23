@@ -16,23 +16,29 @@ using HospitalManagement.Shared.Extensions;
 using HospitalManagement.Shared.Http;
 using HospitalManagement.Shared.Security;
 using HospitalManagement.Shared.Settings;
+using HospitalManagement.Shared.Telemetry;
+using HospitalManagement.Shared.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using NLog;
 using NLog.Web;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using Polly;
 using QuestPDF.Infrastructure;
 using StackExchange.Redis;
 using System.Text;
-using HospitalManagement.Shared.Versioning;
 
 var logger = LogManager.Setup().LoadConfigurationFromFile("nlog.config").GetCurrentClassLogger();
 
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+    Console.WriteLine($"OTLP endpoint: {builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"] ?? "NOT SET"}");
 
     GlobalDiagnosticsContext.Set("appversion", AppVersion.Version);
     GlobalDiagnosticsContext.Set("appbuild", AppVersion.Build);
@@ -72,6 +78,8 @@ try
         client.BaseAddress = new Uri(builder.Configuration["QueryService:BaseUrl"]!);
     })
         .AddHttpMessageHandler<AuthTokenHandler>();
+
+    builder.AddHmsTelemetry("appointments");
 
     // Background services
     builder.Services.AddHostedService<MissedAppointmentBackgroundService>();

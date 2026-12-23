@@ -18,6 +18,8 @@ jwt_audience: HospitalManagement
 letsencrypt_email: "{{ vault_letsencrypt_email }}"
 db_password: "{{ vault_db_password }}"
 jwt_key: "{{ vault_jwt_key }}"
+otel_api_key: "{{ vault_otel_api_key }}"
+otel_browser_token: "{{ vault_otel_browser_token }}"
 admin_password: "{{ vault_admin_password }}"
 admin_ssh_public_keys: "{{ vault_admin_ssh_public_keys }}"
 ci_deploy_public_key: "{{ vault_ci_deploy_public_key }}"

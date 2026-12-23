@@ -43,6 +43,22 @@
   when: hms_secret_check.rc != 0 and not ansible_check_mode
   changed_when: true
 
+# Safe to run every time: patches only the OTel keys, never DB_PASSWORD/JWT_KEY.
+- name: Ensure the OpenTelemetry dashboard keys are in hms-secrets
+  ansible.builtin.shell: |
+    kubectl patch secret hms-secrets -n {{ hms_namespace }} --type merge \
+      -p "{\"stringData\":{\"OTEL_API_KEY\":\"$OTEL_API_KEY\",\"OTEL_BROWSER_TOKEN\":\"$OTEL_BROWSER_TOKEN\"}}"
+  args:
+    executable: /bin/bash
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+    OTEL_API_KEY: "{{ otel_api_key }}"
+    OTEL_BROWSER_TOKEN: "{{ otel_browser_token }}"
+  register: hms_otel_secret_result
+  no_log: true
+  changed_when: "'no change' not in hms_otel_secret_result.stdout"
+  when: not ansible_check_mode
+
 - name: Install the deploy script that CI calls (reference copy lives in the repo)
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../deploy/vm/hms-deploy.sh"
