@@ -9,6 +9,7 @@ using HospitalManagement.Shared.Data;
 using HospitalManagement.Shared.Extensions;
 using HospitalManagement.Shared.Security;
 using HospitalManagement.Shared.Settings;
+using HospitalManagement.Shared.Telemetry;
 using HospitalManagement.Shared.Validators;
 using HospitalManagement.Shared.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -37,6 +38,8 @@ builder.Services.AddScoped<IDoctorScheduleRepository, DoctorScheduleRepository>(
 builder.Services.AddScoped<IDoctorScheduleService, DoctorScheduleService>();
 builder.Services.AddScoped<IProcedureRepository, ProcedureRepository>();
 builder.Services.AddScoped<IProcedureService, ProcedureService>();
+
+builder.AddHmsTelemetry("query");
 
 builder.Services.AddSingleton<IAsyncPolicy>(sp =>
 {

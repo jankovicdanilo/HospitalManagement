@@ -16,6 +16,7 @@ using HospitalManagement.Shared.Extensions;
 using HospitalManagement.Shared.Http;
 using HospitalManagement.Shared.Security;
 using HospitalManagement.Shared.Settings;
+using HospitalManagement.Shared.Telemetry;
 using HospitalManagement.Shared.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -78,30 +79,7 @@ try
     })
         .AddHttpMessageHandler<AuthTokenHandler>();
 
-    // ---- OpenTelemetry ----
-    var serviceName = builder.Configuration["OTEL_SERVICE_NAME"] ?? "appointments";
-
-    builder.Logging.AddOpenTelemetry(logging =>
-    {
-        logging.IncludeFormattedMessage = true;
-        logging.IncludeScopes = true;
-    });
-
-    var otel = builder.Services.AddOpenTelemetry()
-        .ConfigureResource(r => r.AddService(serviceName))
-        .WithTracing(t => t
-            .AddAspNetCoreInstrumentation()
-            .AddHttpClientInstrumentation()
-            .AddEntityFrameworkCoreInstrumentation())
-        .WithMetrics(m => m
-            .AddAspNetCoreInstrumentation()
-            .AddHttpClientInstrumentation());
-
-    // Export only when an endpoint is configured, so running without a dashboard stays quiet.
-    if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
-    {
-        otel.UseOtlpExporter();
-    }
+    builder.AddHmsTelemetry("appointments");
 
     // Background services
     builder.Services.AddHostedService<MissedAppointmentBackgroundService>();

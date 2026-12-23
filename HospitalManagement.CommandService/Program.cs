@@ -7,6 +7,7 @@ using HospitalManagement.Shared.Data;
 using HospitalManagement.Shared.Extensions;
 using HospitalManagement.Shared.Security;
 using HospitalManagement.Shared.Settings;
+using HospitalManagement.Shared.Telemetry;
 using HospitalManagement.Shared.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -55,6 +56,8 @@ builder.Services.AddStackExchangeRedisCache(options =>
 {
     options.Configuration = builder.Configuration["Redis:ConnectionString"];
 });
+
+builder.AddHmsTelemetry("command");
 
 builder.Services.AddAutoMapper(typeof(Program));
 

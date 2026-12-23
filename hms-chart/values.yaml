@@ -22,12 +22,17 @@ services:
       ASPNETCORE_ENVIRONMENT: "Development"
       ConnectionStrings__AuthDb: "Server=db;Database=HospitalManagementAuth;User Id=sa;Password=$(DB_PASSWORD);TrustServerCertificate=True"
       SEQ_URL: "http://seq:5341"
+      OTEL_SERVICE_NAME: auth
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18890
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_HEADERS: "x-otlp-api-key=$(OTEL_API_KEY)"
     secretEnv:
       DB_PASSWORD: DB_PASSWORD
       Jwt__Key: JWT_KEY
       Jwt__Issuer: JWT_ISSUER
       Jwt__Audience: JWT_AUDIENCE
       Admin__Password: ADMIN_PASSWORD
+      OTEL_API_KEY: OTEL_API_KEY
 
   appointments:
     image: hospitalmanagement-appointments:v5
@@ -58,11 +63,16 @@ services:
       ConnectionStrings__HospitalManagementCQRS: "Server=db;Database=HospitalManagementCQRS;User Id=sa;Password=$(DB_PASSWORD);TrustServerCertificate=True"
       Redis__ConnectionString: "redis:6379"
       SEQ_URL: "http://seq:5341"
+      OTEL_SERVICE_NAME: command
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18890
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_HEADERS: "x-otlp-api-key=$(OTEL_API_KEY)"
     secretEnv:
       DB_PASSWORD: DB_PASSWORD
       Jwt__Key: JWT_KEY
       Jwt__Issuer: JWT_ISSUER
       Jwt__Audience: JWT_AUDIENCE
+      OTEL_API_KEY: OTEL_API_KEY
 
   queryservice:
     image: hospitalmanagement-queryservice:v3
@@ -74,11 +84,16 @@ services:
       Redis__ConnectionString: "redis:6379"
       AppointmentService__BaseUrl: "http://appointments:8080"
       SEQ_URL: "http://seq:5341"
+      OTEL_SERVICE_NAME: query
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18890
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_HEADERS: "x-otlp-api-key=$(OTEL_API_KEY)"
     secretEnv:
       DB_PASSWORD: DB_PASSWORD
       Jwt__Key: JWT_KEY
       Jwt__Issuer: JWT_ISSUER
       Jwt__Audience: JWT_AUDIENCE
+      OTEL_API_KEY: OTEL_API_KEY
 
   invoiceservice:
     image: hospitalmanagement-invoiceservice:v3
@@ -90,10 +105,15 @@ services:
       Jwt__ExpiryMinutes: "60"
       Redis__ConnectionString: "redis:6379"
       SEQ_URL: "http://seq:5341"
+      OTEL_SERVICE_NAME: invoice
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18890
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_HEADERS: "x-otlp-api-key=$(OTEL_API_KEY)"
     secretEnv:
       Jwt__Key: JWT_KEY
       Jwt__Issuer: JWT_ISSUER
       Jwt__Audience: JWT_AUDIENCE
+      OTEL_API_KEY: OTEL_API_KEY
 
   statisticsservice:
     image: hospitalmanagement-statistics:v1
@@ -106,7 +126,12 @@ services:
       Redis__ConnectionString: "redis:6379,abortConnect=false"
       Jwt__ExpiryMinutes: "60"
       SEQ_URL: "http://seq:5341"
+      OTEL_SERVICE_NAME: statistics
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18890
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_HEADERS: "x-otlp-api-key=$(OTEL_API_KEY)"
     secretEnv:
       Jwt__Key: JWT_KEY
       Jwt__Issuer: JWT_ISSUER
       Jwt__Audience: JWT_AUDIENCE
+      OTEL_API_KEY: OTEL_API_KEY

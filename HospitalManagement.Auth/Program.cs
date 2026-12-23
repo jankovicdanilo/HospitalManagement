@@ -7,6 +7,7 @@ using HospitalManagement.Auth.Services.Interfaces;
 using HospitalManagement.Shared.Extensions;
 using HospitalManagement.Shared.Security;
 using HospitalManagement.Shared.Settings;
+using HospitalManagement.Shared.Telemetry;
 using HospitalManagement.Shared.Versioning;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -34,6 +35,8 @@ builder.Services.AddScoped<IServiceTokenService, ServiceTokenService>();
 
 builder.Logging.ClearProviders();
 builder.Host.UseNLog();
+
+builder.AddHmsTelemetry("auth");
 
 
 // Read JWT settings for token validation configuration

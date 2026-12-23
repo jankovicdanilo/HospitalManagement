@@ -670,8 +670,10 @@ and the tests, builds the site, and deploys it with `wrangler` after a merge, th
 `production` approval. Cloudflare's built-in builds are turned off. The site reads the API addresses
 from the build variables `VITE_AUTH_SERVICE_URL`, `VITE_QUERY_SERVICE_SERVICE_URL`,
 `VITE_COMMAND_SERVICE_SERVICE_URL`, `VITE_APPOINTMENT_SERVICE_URL`, `VITE_INVOICE_SERVICE_URL` and
-`VITE_STATISTICS_SERVICE_URL`. They are baked into the files at build time, so changing one needs a
-rebuild. The site's address must be in `cors.allowedOrigins` in `values-vm.yaml`, written exactly
+`VITE_STATISTICS_SERVICE_URL`, and the clinic's time zone from `VITE_CLINIC_TIME_ZONE` (an IANA name,
+`Europe/Podgorica`). They are repository variables in the frontend repository and are baked into the
+files at build time, so changing one needs a rebuild. The site's address must be in `cors.allowedOrigins`
+in `values-vm.yaml`, written exactly
 (`https://`, no trailing slash). The list replaces the one in `values.yaml`, so keep the local
 development origins in it.
 

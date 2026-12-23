@@ -491,3 +491,6 @@ $RECYCLE.BIN/
 PerformanceTests/jmeter.log
 PerformanceTests/report*/
 PerformanceTests/*.jtl
+
+otel-dotnet-*.log
+HospitalManagement.*.exe.*.log

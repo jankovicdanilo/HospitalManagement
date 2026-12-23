@@ -17,6 +17,7 @@ using NLog.Web;
 using QuestPDF.Infrastructure;
 using System.Text;
 using HospitalManagement.Shared.Versioning;
+using HospitalManagement.Shared.Telemetry;
 
 var logger = LogManager.Setup().LoadConfigurationFromFile("nlog.config").GetCurrentClassLogger();
 
@@ -38,6 +39,8 @@ try
 
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddTransient<AuthTokenHandler>();
+
+    builder.AddHmsTelemetry("invoice");
 
     // HTTP client for cross-service calls to Appointments
     builder.Services.AddHttpClient<IAppointmentServiceClient, AppointmentServiceClient>(client =>
