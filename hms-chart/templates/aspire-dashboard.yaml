@@ -13,7 +13,7 @@ spec:
     spec:
       containers:
       - name: aspire-dashboard
-        image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6   # the version you tested locally (13.6.5); verify with docker pull
+        image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6
         ports:
         - { name: ui, containerPort: 18888 }
         - { name: otlp-http, containerPort: 18890 }
@@ -24,6 +24,8 @@ spec:
         - { name: DASHBOARD__FRONTEND__AUTHMODE, value: BrowserToken }
         - name: DASHBOARD__FRONTEND__BROWSERTOKEN
           valueFrom: { secretKeyRef: { name: hms-secrets, key: OTEL_BROWSER_TOKEN } }
+        - name: ASPNETCORE_FORWARDEDHEADERS_ENABLED
+          value: "true"
         resources:
           requests: { cpu: 50m, memory: 128Mi }
           limits: { cpu: 500m, memory: 384Mi }
