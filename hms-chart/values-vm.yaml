@@ -8,6 +8,11 @@ ingress:
     enabled: true
     issuer: letsencrypt-prod
 
+aspire:
+  ingress:
+    enabled: true
+    host: hms-telemetry.duckdns.org
+
 cors:
   allowedOrigins:
     - https://hospital-management-frontend.jankovic-danilo23.workers.dev

@@ -8,6 +8,11 @@ ingress:
     issuer: letsencrypt-staging
     secretName: hms-tls
 
+aspire:
+  ingress:
+    enabled: false
+    host: ""
+
 cors:
   allowedOrigins:
     - http://localhost:5173
