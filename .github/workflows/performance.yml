@@ -2,8 +2,7 @@ name: Performance tests
 
 on:
   workflow_dispatch:
-  # schedule:
-  #   - cron: "0 3 * * 1"   # optional: every Monday at 03:00 UTC
+  workflow_call:
 
 permissions:
   contents: read
@@ -35,6 +34,13 @@ jobs:
           curl -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" \
             | tar -xz -C "$RUNNER_TEMP"
           echo "JMETER_HOME=$RUNNER_TEMP/apache-jmeter-${JMETER_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Warm up the services
+        run: |
+          for s in auth query command appointments invoice statistics; do
+            curl -s -o /dev/null --retry 3 "https://hospital-management.duckdns.org/${s}/health" || true
+          done
+          sleep 20
 
       - name: Run all plans
         run: |
